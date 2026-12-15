@@ -189,18 +189,24 @@ echo ""
 # built in a debian:13 container). Anything else, or a version without a
 # published release, falls back to compiling from source.
 if [ "$PREBUILT_ENABLED" = true ] && [ "$CACHE_COMPLETE" = false ]; then
-  PREBUILT_COMPATIBLE="$(
+  # Explain WHY no prebuilt is used instead of silently skipping: the
+  # release binaries are aarch64 builds for Debian 13+ only.
+  PREBUILT_COMPAT_REASON="$(
     . /etc/os-release
-    if [ "$ARCH_SUFFIX" = "aarch64" ] && [ "${ID:-}" = "debian" ] && [ "${VERSION_ID:-0}" -ge 13 ] 2>/dev/null; then
-      echo yes
-    else
-      echo no
+    if [ "$ARCH_SUFFIX" != "aarch64" ]; then
+      printf 'architecture %s (prebuilt binaries are aarch64 only)' "$ARCH_SUFFIX"
+    elif [ "${ID:-}" != "debian" ]; then
+      printf 'OS %s (prebuilt binaries target Debian 13+)' "${ID:-unknown}"
+    elif ! [ "${VERSION_ID:-0}" -ge 13 ] 2>/dev/null; then
+      printf 'OS %s %s (prebuilt binaries target Debian 13+)' "${ID:-unknown}" "${VERSION_ID:-unknown}"
     fi
   )"
 
-  if [ "$PREBUILT_COMPATIBLE" = yes ]; then
+  if [ -z "$PREBUILT_COMPAT_REASON" ]; then
     PREBUILT_URL="https://github.com/Bro-Account/rssguard-rpi/releases/download/v${VERSION}/rssguard-${VERSION}-linux-aarch64.tar.gz"
     PREBUILT_TARBALL="${CACHE_DIR}.prebuilt.tar.gz"
+    # The tarball is written next to CACHE_DIR, which may not exist yet.
+    mkdir -p "$CACHE_DIR"
 
     echo "Checking for prebuilt RSSGuard ${VERSION} on GitHub Releases..."
     if wget --spider -q "$PREBUILT_URL"; then
@@ -211,7 +217,6 @@ if [ "$PREBUILT_ENABLED" = true ] && [ "$CACHE_COMPLETE" = false ]; then
 
         # Store it in the same layout a fresh build would have produced,
         # so the rest of the script (cache check, installation) just works.
-        mkdir -p "$CACHE_DIR"
         tar xzf "$PREBUILT_TARBALL" -C "$CACHE_DIR"
         rm -f "$PREBUILT_TARBALL"
 
@@ -220,11 +225,16 @@ if [ "$PREBUILT_ENABLED" = true ] && [ "$CACHE_COMPLETE" = false ]; then
 
         echo "  ✓ Prebuilt build stored in ${CACHE_DIR}"
       else
+        rm -f "$PREBUILT_TARBALL"
         echo "  ⚠ Download failed - falling back to building from source"
       fi
     else
       echo "  No prebuilt release for ${VERSION} - will build from source"
     fi
+    echo ""
+  else
+    echo "Prebuilt release not usable here: ${PREBUILT_COMPAT_REASON}."
+    echo "Will build from source."
     echo ""
   fi
 fi
