@@ -186,6 +186,23 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # Upstream's release notes, included in our release page.
+      # Best effort: a missing changelog must never block a release.
+      - name: Fetch upstream changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/martinrotter/rssguard/releases/tags/${VERSION}" --jq '.body' > changelog.md 2>/dev/null && [ -s changelog.md ]; then
+            echo "Fetched upstream release notes for ${VERSION}"
+          else
+            echo "(No upstream release notes found for ${VERSION}.)" > changelog.md
+          fi
+          {
+            echo "CHANGELOG<<EOF_CHANGELOG"
+            cat changelog.md
+            echo "EOF_CHANGELOG"
+          } >> "$GITHUB_ENV"
+
       - name: Attach to GitHub Release (tag & automatic builds)
         uses: softprops/action-gh-release@v3
         with:
@@ -198,6 +215,10 @@ jobs:
 
             RSSGuard is GPLv3 — source code:
             https://github.com/martinrotter/rssguard/releases/tag/${{ env.VERSION }}
+
+            ### Upstream changelog
+
+            ${{ env.CHANGELOG }}
 
             ### Install (recommended: let the script do it)
 
