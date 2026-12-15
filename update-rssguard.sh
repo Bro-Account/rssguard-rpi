@@ -30,26 +30,77 @@ WORKING_DIR="$HOME/Documents/rssguard-build"
 INSTALL_PREFIX="/usr/local"
 RSSGUARD_SYSTEMD_SERVICE="rssguard.service"
 
-## Step 0: Check for command-line argument
-if [ -z "${1:-}" ]; then
-  echo "Usage: $0 <version_or_url> [options]"
-  echo "Examples:"
-  echo "  $0 4.8.6"
-  echo "  $0 5.0.0 --build-only"
-  echo "  $0 https://github.com/martinrotter/rssguard/archive/refs/tags/4.8.6.zip"
-  echo ""
-  echo "Options:"
-  echo "  --build-only    Build and cache without installing (run without flag to install later)"
-  echo "  --no-prebuilt   Ignore prebuilt GitHub releases, always compile"
-  exit 1
-fi
+# ---------------------------------------------------------------------------
+# Latest-version detection (used when no version argument is given)
+# ---------------------------------------------------------------------------
+# All release tag names of a GitHub repository, newest first. Uses curl or
+# wget. Prints nothing on failure so callers can fall back.
+github_release_tags() {
+  local repo="$1" json auth=()
+  # Use the workflow token when available to avoid rate limits.
+  if [ -n "${GH_TOKEN:-}" ]; then
+    auth=(-H "Authorization: Bearer ${GH_TOKEN}")
+  fi
+  if command -v curl >/dev/null 2>&1; then
+    json="$(curl -fsSL --max-time 15 "${auth[@]}" "https://api.github.com/repos/${repo}/releases?per_page=100" 2>/dev/null)" || return 1
+  elif command -v wget >/dev/null 2>&1; then
+    json="$(wget -qO- --timeout=15 "https://api.github.com/repos/${repo}/releases?per_page=100" 2>/dev/null)" || return 1
+  else
+    return 1
+  fi
+  printf '%s\n' "$json" \
+    | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+    || true
+}
 
-INPUT="$1"
+# Prefer this repository's latest release (it ships a matching prebuilt
+# binary); only fall back to upstream when we have no releases at all.
+detect_latest_version() {
+  local tag version
+  tag="$(github_release_tags Bro-Account/rssguard-rpi | sed -n '1p' || true)"
+  version="${tag#v}"
+  if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+    tag="$(github_release_tags martinrotter/rssguard | sed -n '1p' || true)"
+    version="${tag#v}"
+  fi
+  [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+  printf '%s\n' "$version"
+}
+
+## Step 0: Check for command-line argument
+case "${1:-}" in
+  -h|--help)
+    echo "Usage: $0 [version_or_url] [options]"
+    echo "Examples:"
+    echo "  $0              # latest release from Bro-Account/rssguard-rpi"
+    echo "  $0 4.8.6"
+    echo "  $0 5.0.0 --build-only"
+    echo "  $0 https://github.com/martinrotter/rssguard/archive/refs/tags/4.8.6.zip"
+    echo ""
+    echo "Options:"
+    echo "  --build-only    Build and cache without installing (run without flag to install later)"
+    echo "  --no-prebuilt   Ignore prebuilt GitHub releases, always compile"
+    exit 0
+    ;;
+esac
+
+if [ -n "${1:-}" ] && [[ "${1:-}" != -* ]]; then
+  INPUT="$1"
+  shift
+else
+  # No version given (or only options): use our latest release.
+  echo "No version given - detecting the latest release..."
+  INPUT="$(detect_latest_version)" || {
+    echo "ERROR: Could not detect a latest release version."
+    echo "Pass a version explicitly, e.g.: $0 5.3.1"
+    exit 1
+  }
+  echo "Using version: ${INPUT}"
+fi
 BUILD_ONLY=false
 PREBUILT_ENABLED=true # Default: use prebuilt GitHub release when available
 
 # Parse options (remaining arguments after version/URL)
-shift
 while [[ $# -gt 0 ]]; do
   case $1 in
     --build-only)

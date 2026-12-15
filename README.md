@@ -37,6 +37,7 @@ restarting RSSGuard, installing to `/usr/local`, and updating the desktop,
 icon, and linker caches.
 
 ```sh
+./update-rssguard.sh                       # latest release from this repo
 ./update-rssguard.sh 5.3.0                  # install prebuilt (or build from source)
 ./update-rssguard.sh 5.3.0 --no-prebuilt    # force a local source build
 ./update-rssguard.sh 5.3.0 --build-only     # fetch/build into the cache only, install later
